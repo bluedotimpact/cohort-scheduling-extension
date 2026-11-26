@@ -7,8 +7,11 @@ import { collapseAvailabilityToMonday, dateRangesOverlap, expandAvailabilityToDa
  * are already unavailable. This matches by email since facilitators have different record IDs across rounds.
  *
  * If targetRoundDates are provided, only blocks times for rounds that overlap with that date range.
- * Otherwise (for view display), blocks times for all active rounds.
+ * Otherwise (for view display), blocks times for all active and future rounds.
  */
+
+export const emailsMatch = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 export async function getFacilitatorBlockedTimes({
   base,
   facilitatorEmail,
@@ -22,7 +25,7 @@ export async function getFacilitatorBlockedTimes({
   targetRoundDates?: { start: Date; end: Date };
   isCurrentRunIntensive?: boolean;
 }): Promise<Interval[]> {
-  if (!facilitatorEmail || !preset.facilitatorEmailLookupField) {
+  if (!facilitatorEmail.trim() || !preset.facilitatorEmailLookupField) {
     return [];
   }
 
@@ -56,11 +59,10 @@ export async function getFacilitatorBlockedTimes({
     }),
   ]);
 
-  // Build map of active round IDs -> { startDate, endDate, isIntensive, numUnits }
+  // Build map of active and future round IDs -> { startDate, endDate, isIntensive, numUnits }
   const roundInfo = new Map<string, { startDate: Date; endDate: Date; isIntensive: boolean; numUnits: number }>();
   for (const r of roundRecords.records) {
-    const isActive = r.getCellValueAsString(preset.roundsStatusField!) === 'Active';
-    if (!isActive) continue;
+    if (!['Active', 'Future'].includes(r.getCellValueAsString(preset.roundsStatusField!))) continue;
     const startDate = new Date(r.getCellValue(preset.roundsStartDateField!) as string);
     const endDate = new Date(r.getCellValue(preset.roundsEndDateField!) as string);
     if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) continue;
@@ -76,7 +78,7 @@ export async function getFacilitatorBlockedTimes({
   for (const group of cohortRecords.records) {
     // Check correct facilitator
     const cohortFacilitatorEmail = group.getCellValueAsString(preset.facilitatorEmailLookupField);
-    if (cohortFacilitatorEmail !== facilitatorEmail) continue;
+    if (!emailsMatch(cohortFacilitatorEmail, facilitatorEmail)) continue;
 
     // Get linked round info
     const linkedRound = group.getCellValue(preset.cohortsIterationField!) as Array<{ id: string }> | null;
