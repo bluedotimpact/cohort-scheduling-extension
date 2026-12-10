@@ -1,4 +1,5 @@
 import AirtableRecord from "@airtable/blocks/dist/types/src/models/record";
+import type { Base, Table } from "@airtable/blocks/models";
 import {
   expandRecord,
   Heading,
@@ -14,13 +15,26 @@ import {
 import React, { useEffect, useMemo, useState } from "react";
 import { calculateScheduleOverlap, format, fromDate, Interval, parseIntervals } from "weekly-availabilities";
 import { Preset } from ".";
-import { getEmailFieldId, getFacilitatorBlockedTimes } from "../lib/facilitatorUtils";
+import { getEmailFieldId, getFacilitatorBlockedTimes, getTargetRoundDates } from "../lib/facilitatorUtils";
 import { Cohort } from "../lib/scheduler";
 import { getOverlapUnits, toTimeAvUnits } from "../lib/util";
 import { MINUTES_IN_UNIT } from "../lib/constants";
 import { CohortBlob, PersonBlob } from "./components/Blobs";
 import { TimeAvWidget, TimeAvWidgetProps } from "./components/TimeAvWidget";
 import { PersonType } from "./setup";
+
+/** Limits blocked times to rounds that overlap the viewed record's round, as the scheduler does. */
+const getRoundDateFilter = async (
+  base: Base,
+  record: AirtableRecord,
+  iterationFieldId: string | undefined,
+  cohortsTable: Table,
+  preset: Preset,
+) => {
+  const linkedRound = iterationFieldId ? record.getCellValue(iterationFieldId) as Array<{ id: string }> | null : null;
+  const round = await getTargetRoundDates(base, linkedRound?.[0]?.id ?? null, cohortsTable, preset);
+  return round ? { targetRoundDates: { start: round.start, end: round.end } } : {};
+};
 
 const ViewPerson: React.FC<{ tableId: string, recordId: string }> = ({ tableId, recordId }) => {
   const globalConfig = useGlobalConfig();
@@ -69,13 +83,14 @@ const ViewPerson: React.FC<{ tableId: string, recordId: string }> = ({ tableId, 
         base,
         facilitatorEmail,
         preset,
+        ...(await getRoundDateFilter(base, record, personType.iterationField, cohortsTable, preset)),
       });
 
       setFacilitatorBlockedTimes(times);
     }
 
     fetchBlockedTimes();
-  }, [base, record, cohortsTable, preset, emailFieldId]);
+  }, [base, record, cohortsTable, preset, emailFieldId, personType.iterationField]);
 
   const cohortsWithTimes = rawCohorts.flatMap((cohort) => {
     const meetingDates = [
@@ -429,13 +444,14 @@ const ViewCohortWrapper = ({ recordId }: { recordId: string }) => {
         base,
         facilitatorEmail,
         preset,
+        ...(await getRoundDateFilter(base, cohortRecord, preset.cohortsIterationField, cohortsTable, preset)),
       });
 
       setFacilitatorBlockedTimes(times);
     };
 
     fetchBlockedTimes();
-  }, [base, cohortRecord, preset]);
+  }, [base, cohortRecord, cohortsTable, preset]);
 
   return <ViewCohort cohort={cohort} facilitatorBlockedTimes={facilitatorBlockedTimes} />;
 };
