@@ -14,18 +14,39 @@ const main = async () => {
   if (!process.env.AIRTABLE_PERSONAL_ACCESS_TOKEN) {
     throw new Error("Missing environment variable AIRTABLE_PERSONAL_ACCESS_TOKEN")
   }
-  const child = spawn('block', ['set-api-key', process.env.AIRTABLE_PERSONAL_ACCESS_TOKEN], { stdio: 'inherit'})
-  await new Promise(resolve => (child.on('exit', resolve)));
+  await runBlock(['set-api-key', process.env.AIRTABLE_PERSONAL_ACCESS_TOKEN])
 
   // Intentionally async in loop, if we try to do this in parallel
   // the .tmp folder has clashes
+  const failedRemotes = []
   for (const remote of remotes) {
     console.log(`Deploying remote ${remotes.indexOf(remote) + 1}/${remotes.length}: ${remote}`)
-    
-    const child = spawn('block', ['release', '--remote', remote], { stdio: 'inherit'})
-    await new Promise(resolve => (child.on('exit', resolve)));
+
+    try {
+      await runBlock(['release', '--remote', remote])
+    } catch (error) {
+      console.error(error.message)
+      failedRemotes.push(remote)
+    }
+  }
+
+  if (failedRemotes.length > 0) {
+    throw new Error(`Failed to deploy ${failedRemotes.length}/${remotes.length} remotes: ${failedRemotes.join(', ')}`)
   }
 }
+
+// `block` exits non-zero on failure (e.g. an unsupported CLI version), so check the code rather than just waiting for exit
+const runBlock = (args) => new Promise((resolve, reject) => {
+  const child = spawn('block', args, { stdio: 'inherit' })
+  child.on('error', reject)
+  child.on('exit', (code) => {
+    if (code === 0) {
+      resolve()
+    } else {
+      reject(new Error(`block ${args[0]} exited with code ${code}`))
+    }
+  })
+})
 
 const getRemotes = async () => {
   const filenames = await readdir(resolve(__dirname, ".block"))
