@@ -8,7 +8,8 @@ import {
   Loader,
   Text,
   useBase,
-  useGlobalConfig
+  useGlobalConfig,
+  useRecords
 } from "@airtable/blocks/ui";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Interval, parseIntervals, subtractIntervals, toDate } from "weekly-availabilities";
@@ -89,6 +90,12 @@ const Solution = ({ solution, personTypes, roundId, roundName }: SolutionProps) 
   const preset = globalConfig.get(["presets", selectedPreset]) as Preset;
 
   const cohortsTable = preset.cohortsTable ? base.getTableByIdIfExists(preset.cohortsTable) : null;
+
+  const cohortRecords = useRecords(cohortsTable!, { fields: [preset.cohortsIterationField!] });
+  const existingCohortCount = cohortRecords.filter((r) => {
+    const linkedRound = r.getCellValue(preset.cohortsIterationField!) as Array<{ id: string }> | null;
+    return roundId !== undefined && linkedRound?.[0]?.id === roundId;
+  }).length;
 
   const [viewedCohortIndex, setViewedCohortIndex] = useState<number | undefined>();
 
@@ -261,13 +268,19 @@ const Solution = ({ solution, personTypes, roundId, roundName }: SolutionProps) 
           width="400px"
         >
           <Dialog.CloseButton />
-          <div className="h-32">
+          <div className="min-h-32">
             {!saving ? (
-              <div className="flex h-full flex-col justify-between">
+              <div className="flex h-full min-h-32 flex-col justify-between space-y-2">
                 <Heading>Save records?</Heading>
                 {solution.length} records will be created in the cohorts table
                 {roundName ? `, linked to ${roundName}` : ""}.
                 Are you sure you want to continue?
+                {existingCohortCount > 0 && (
+                  <div className="text-amber-700 bg-amber-50 border border-amber-200 rounded p-2 text-sm">
+                    {roundName ?? "This round"} already has {existingCohortCount} group{existingCohortCount === 1 ? "" : "s"}.
+                    If you are replacing them, delete them first and run the scheduler again.
+                  </div>
+                )}
                 <div className="flex w-full justify-end space-x-2">
                   <Button onClick={() => setAcceptDialogOpen(false)}>
                     Cancel
@@ -448,7 +461,7 @@ const AlgorithmPage = () => {
               let timeAvMins = parseIntervals(record.getCellValueAsString(personType.timeAvField!));
               let blockedTimes: Interval[] | undefined;
 
-              // For facilitators, fetch blocked times from other active rounds
+              // For facilitators, fetch blocked times from other active and future rounds
               if (isFacilitator && emailFieldId) {
                 const facilitatorEmail = record.getCellValueAsString(emailFieldId);
                 if (facilitatorEmail) {
